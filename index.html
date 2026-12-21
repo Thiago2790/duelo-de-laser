@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#05070d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Duelo de Laser">
+  <title>Duelo de Laser</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Câmera e efeitos -->
+  <video id="camera" playsinline muted autoplay></video>
+  <canvas id="fx"></canvas>
+
+  <!-- Mira -->
+  <div id="crosshair" aria-hidden="true">
+    <div class="ring"></div>
+    <div class="dot"></div>
+  </div>
+  <div id="zone-label" aria-live="polite"></div>
+
+  <!-- Placar do treino -->
+  <div id="hud-top" class="hidden">
+    <div class="badge">TREINO</div>
+    <div id="score">0 pts</div>
+    <div id="stats">0 acertos · 0 na cabeça</div>
+  </div>
+
+  <!-- Arma e botões -->
+  <div id="hud-bottom" class="hidden">
+    <button id="toggle-skeleton" class="small-button" aria-pressed="true">Mostrar corpo: sim</button>
+    <div id="weapon">
+      <svg viewBox="0 0 200 110" aria-hidden="true">
+        <defs>
+          <linearGradient id="body" x1="0" x2="1">
+            <stop offset="0" stop-color="#1c2433"/><stop offset="1" stop-color="#3a4760"/>
+          </linearGradient>
+        </defs>
+        <path d="M18 30 h120 q22 0 30 14 l10 0 v14 h-10 q-6 10 -30 10 h-48 l-10 34 h-30 l8 -34 h-40 z" fill="url(#body)" stroke="#5be7ff" stroke-width="3"/>
+        <rect x="40" y="40" width="80" height="10" rx="5" fill="#3cf2ff" class="energy"/>
+        <circle cx="182" cy="51" r="6" fill="#3cf2ff" class="muzzle"/>
+      </svg>
+      <div id="weapon-name">FAÍSCA</div>
+      <div id="ammo">12 / 12</div>
+      <div id="reload-bar"><div></div></div>
+    </div>
+    <button id="reload" class="round-button" aria-label="Recarregar">↻</button>
+    <button id="fire" class="round-button fire" aria-label="Atirar">ATIRAR</button>
+  </div>
+
+  <!-- Tela inicial -->
+  <section id="start" class="panel">
+    <h1>DUELO<br><span>DE LASER</span></h1>
+    <p class="subtitle">Etapa 1 · Treino de mira</p>
+    <div class="warning">
+      <strong>⚠️ Jogue em lugar seguro</strong>
+      Em casa, no quintal ou num espaço fechado. <b>Nunca na rua</b>: tem carros, e quem passa pode se assustar.
+    </div>
+    <button id="start-button" class="big-button">Começar</button>
+    <p class="hint">O celular vai pedir para usar a câmera. Toque em <b>Permitir</b>.</p>
+  </section>
+
+  <!-- Carregando / erros -->
+  <section id="message" class="panel hidden">
+    <p id="message-text"></p>
+    <button id="message-button" class="big-button hidden">Tentar de novo</button>
+  </section>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
