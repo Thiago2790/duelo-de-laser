@@ -3,6 +3,7 @@ import { FilesetResolver, PoseLandmarker } from '../vendor/mediapipe/vision_bund
 import { buildBody, findTarget, distanceLabel } from './zones.js';
 import { WEAPONS, POINTS, damageFor } from './weapons.js';
 import { unlockAudio, sounds } from './audio.js';
+import { requireAccess } from './gate.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('camera');
@@ -373,6 +374,7 @@ window.addEventListener('resize', resizeCanvas);
 bindControls();
 updateAmmo();
 $('start-button').addEventListener('click', start);
+requireAccess(() => $('start').classList.remove('hidden'));
 $('message-button').addEventListener('click', () => {
   if (state.detector) return location.reload();
   hideMessage();

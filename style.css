@@ -66,3 +66,9 @@ h1 span { color: #fff; font-size: 34px; }
 .big-button:active { transform: scale(.96); }
 .hint { margin: 0; font-size: 14px; opacity: .75; max-width: 340px; }
 #message-text { font-size: 17px; line-height: 1.5; max-width: 380px; white-space: pre-line; }
+
+/* Senha */
+#gate-form { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+#gate-input { font-size: 22px; text-align: center; letter-spacing: .12em; text-transform: uppercase; width: 240px; padding: 12px; border-radius: 14px; border: 2px solid rgba(60,242,255,.5); background: rgba(255,255,255,.06); color: #fff; outline: none; }
+#gate-input:focus { border-color: var(--laser); }
+.hint.error { color: var(--danger); opacity: 1; font-weight: 700; }

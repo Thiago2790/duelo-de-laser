@@ -55,8 +55,20 @@
     <button id="fire" class="round-button fire" aria-label="Atirar">ATIRAR</button>
   </div>
 
+  <!-- Senha de acesso -->
+  <section id="gate" class="panel hidden">
+    <h1>DUELO<br><span>DE LASER</span></h1>
+    <p class="subtitle">Digite o código de acesso</p>
+    <form id="gate-form" autocomplete="off">
+      <input id="gate-input" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="Código" aria-label="Código de acesso">
+      <button class="big-button" type="submit">Entrar</button>
+    </form>
+    <p id="gate-error" class="hint error hidden">Código errado. Confira e tente de novo.</p>
+    <p class="hint">Você só precisa digitar uma vez neste celular.</p>
+  </section>
+
   <!-- Tela inicial -->
-  <section id="start" class="panel">
+  <section id="start" class="panel hidden">
     <h1>DUELO<br><span>DE LASER</span></h1>
     <p class="subtitle">Etapa 1 · Treino de mira</p>
     <div class="warning">
