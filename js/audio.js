@@ -55,6 +55,10 @@ export const sounds = {
     tone({ type: 'triangle', from: 1320, duration: 0.1, volume: 0.25, delay: 0.05 });
     tone({ type: 'triangle', from: 1980, duration: 0.18, volume: 0.25, delay: 0.14 });
   },
+  hurt() {
+    tone({ type: 'sawtooth', from: 220, to: 60, duration: 0.3, volume: 0.25 });
+    noise({ duration: 0.12, volume: 0.2, highpass: 400 });
+  },
   empty() {
     noise({ duration: 0.03, volume: 0.2, highpass: 3000 });
   },

@@ -4,6 +4,7 @@ import { buildBody, findTarget, distanceLabel } from './zones.js';
 import { WEAPONS, POINTS, damageFor } from './weapons.js';
 import { unlockAudio, sounds } from './audio.js';
 import { requireAccess } from './gate.js';
+import * as net from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('camera');
@@ -29,7 +30,17 @@ const state = {
   headshots: 0,
   effects: [], // raios, marcas de acerto e textos flutuantes
   target: null,
+  mode: 'menu',      // 'practice' | 'duel'
+  engineReady: false,
+  room: null,        // dados da sala (do quadro de avisos)
+  roomCode: null,
+  matchId: null,
+  eliminated: false,
+  seenEvents: new Set(),
+  unwatch: [],
 };
+
+const MATCH_DURATION = 3 * 60 * 1000;
 
 // ---------- Mensagens ----------
 function showMessage(text, retry = false) {
@@ -134,8 +145,16 @@ function reload() {
   }, state.weapon.reloadTime);
 }
 
+function canFire() {
+  if (state.mode === 'practice') return true;
+  if (state.mode !== 'duel' || !state.room?.meta) return false;
+  const meta = state.room.meta;
+  return meta.state === 'match' && net.serverNow() >= meta.startAt && !state.eliminated;
+}
+
 function fire() {
   const now = performance.now();
+  if (!canFire()) return;
   if (state.reloadingUntil > now) return;
   if (now - state.lastShot < state.weapon.fireDelay) return;
   if (state.ammo <= 0) {
@@ -157,10 +176,15 @@ function fire() {
   const target = center();
   state.effects.push({ type: 'beam', from: muzzlePoint(), to: target, born: now, life: 140 });
 
-  const hit = findTarget(state.bodies, target);
+  // Nos testes automáticos (?emulador) dá para "fingir" que tem alguém na mira.
+  const hit = window.__forceZone ? { zone: window.__forceZone, body: {} } : findTarget(state.bodies, target);
   if (hit) {
     const damage = damageFor(state.weapon, hit.zone);
     const points = POINTS[hit.zone];
+    if (state.mode === 'duel') {
+      const enemy = enemyId();
+      if (enemy) net.sendHit(state.roomCode, state.matchId, enemy, hit.zone, damage, points).catch(console.error);
+    }
     state.score += points;
     state.hits += 1;
     if (hit.zone === 'head') {
@@ -309,6 +333,7 @@ function loop(now) {
   drawEffects(now);
   updateCrosshair();
   updateReloadBar(now);
+  if (state.mode === 'duel') updateDuelClock();
   requestAnimationFrame(loop);
 }
 
@@ -335,48 +360,324 @@ async function keepScreenOn() {
   } catch { /* nem todo celular deixa; tudo bem */ }
 }
 
-async function start() {
-  unlockAudio();
-  $('start').classList.add('hidden');
-  showMessage('Ligando a câmera…');
-  try {
-    await startCamera();
-  } catch (error) {
-    console.error(error);
-    showMessage(
-      'Não consegui usar a câmera.\n\n' +
-      'iPhone: abra Ajustes › Apps › Safari › Câmera e escolha "Permitir".\n' +
-      'Android: toque no cadeado ao lado do endereço do site › Permissões › Câmera › Permitir.\n\n' +
-      'Depois toque em "Tentar de novo".',
-      true,
-    );
-    return;
+// ---------- Câmera + detector (uma vez só) ----------
+let enginePromise = null;
+function ensureEngine() {
+  if (!enginePromise) {
+    enginePromise = (async () => {
+      try {
+        await startCamera();
+      } catch (error) {
+        console.error(error);
+        throw new Error(
+          'Não consegui usar a câmera.\n\n' +
+          'iPhone: abra Ajustes › Apps › Safari › Câmera e escolha "Permitir".\n' +
+          'Android: toque no cadeado ao lado do endereço do site › Permissões › Câmera › Permitir.\n\n' +
+          'Depois toque em "Tentar de novo".');
+      }
+      try {
+        state.detector = await startDetector();
+      } catch (error) {
+        console.error(error);
+        throw new Error('Não consegui preparar o detector de pessoas.\nVerifique a internet e tente de novo.');
+      }
+      state.engineReady = true;
+      keepScreenOn();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) keepScreenOn(); });
+      requestAnimationFrame(loop);
+      window.__dueloReady = true;
+    })();
+    enginePromise.catch(() => { enginePromise = null; });
   }
-  showMessage('Preparando a mira…\n(na primeira vez pode levar alguns segundos)');
-  try {
-    state.detector = await startDetector();
-  } catch (error) {
-    console.error(error);
-    showMessage('Não consegui preparar o detector de pessoas.\nVerifique a internet e tente de novo.', true);
-    return;
-  }
-  hideMessage();
-  $('hud-top').classList.remove('hidden');
-  $('hud-bottom').classList.remove('hidden');
-  keepScreenOn();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepScreenOn(); });
-  requestAnimationFrame(loop);
-  window.__dueloReady = true;
+  return enginePromise;
 }
 
+// ---------- Telas ----------
+const PANELS = ['start', 'lobby', 'result', 'message'];
+function showPanel(id) {
+  for (const panel of PANELS) $(panel).classList.toggle('hidden', panel !== id);
+}
+function showGameHud(mode) {
+  $('hud-top').classList.toggle('hidden', mode !== 'practice');
+  $('hud-duel').classList.toggle('hidden', mode !== 'duel');
+  $('hud-bottom').classList.toggle('hidden', mode === 'menu');
+  crosshair.classList.toggle('hidden', mode === 'menu');
+  zoneLabel.classList.toggle('hidden', mode === 'menu');
+}
+function menuError(text) {
+  $('menu-error').textContent = text || '';
+  $('menu-error').classList.toggle('hidden', !text);
+}
+function playerName() {
+  const name = $('player-name').value.trim().slice(0, 14);
+  if (name) localStorage.setItem('duelo-nome', name);
+  return name;
+}
+
+function bigText(html, ms = 1500) {
+  const el = $('big-text');
+  el.innerHTML = html;
+  el.classList.remove('hidden');
+  clearTimeout(bigText.timer);
+  if (ms) bigText.timer = setTimeout(() => el.classList.add('hidden'), ms);
+}
+
+// ---------- Treino ----------
+async function startPractice() {
+  unlockAudio();
+  showPanel('message');
+  showMessage('Preparando a câmera e a mira…\n(na primeira vez pode levar alguns segundos)');
+  try {
+    await ensureEngine();
+  } catch (error) {
+    showMessage(error.message, true);
+    return;
+  }
+  state.mode = 'practice';
+  showPanel(null);
+  hideMessage();
+  showGameHud('practice');
+}
+
+// ---------- Duelo ----------
+function enemyId() {
+  const players = state.room?.players || {};
+  return Object.keys(players).find((id) => id !== net.myId() && players[id].online !== false) || null;
+}
+
+async function enterRoom(action) {
+  unlockAudio();
+  menuError('');
+  const name = playerName();
+  if (!name) { menuError('Digite o seu nome primeiro.'); $('player-name').focus(); return; }
+  if (!net.isOnlineAvailable()) { menuError('O jogo online ainda não foi ligado. Por enquanto, use "Treinar sozinho".'); return; }
+  $('create-room').disabled = true;
+  $('join-room').disabled = true;
+  try {
+    const code = action === 'create'
+      ? await net.createRoom(name)
+      : await net.joinRoom($('room-code').value, name);
+    state.roomCode = code;
+    state.mode = 'duel';
+    $('lobby-code').textContent = code;
+    showPanel('lobby');
+    state.unwatch.push(net.watchRoom(code, onRoomChange));
+    state.unwatch.push(net.watchEvents(code, onEvent));
+    ensureEngine().catch((error) => { showPanel('message'); showMessage(error.message, true); });
+  } catch (error) {
+    console.error(error);
+    menuError(error.message || 'Não consegui entrar na sala. Verifique a internet.');
+  } finally {
+    $('create-room').disabled = false;
+    $('join-room').disabled = false;
+  }
+}
+
+async function leaveRoom() {
+  const code = state.roomCode;
+  for (const stop of state.unwatch) stop();
+  state.unwatch = [];
+  state.room = null;
+  state.roomCode = null;
+  state.matchId = null;
+  state.mode = 'menu';
+  showGameHud('menu');
+  showPanel('start');
+  await net.leaveRoom(code).catch(console.error);
+}
+
+function renderLobby(room) {
+  const players = room.players || {};
+  const list = $('lobby-players');
+  list.innerHTML = '';
+  for (const [id, p] of Object.entries(players)) {
+    if (p.online === false) continue;
+    const li = document.createElement('li');
+    li.className = p.team;
+    li.textContent = p.name;
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = `${p.team === 'red' ? 'Vermelho' : 'Azul'}${id === room.meta.host ? ' · dono' : ''}${id === net.myId() ? ' · você' : ''}`;
+    li.appendChild(tag);
+    list.appendChild(li);
+  }
+  const isHost = room.meta.host === net.myId();
+  const count = Object.values(players).filter((p) => p.online !== false).length;
+  $('lobby-start').classList.toggle('hidden', !isHost);
+  $('lobby-start').disabled = count < 2 || !state.engineReady;
+  $('lobby-wait').textContent = count < 2
+    ? 'Esperando o adversário entrar…'
+    : !state.engineReady ? 'Preparando a câmera…'
+    : isHost ? 'Tudo pronto! Toque em "Começar duelo".' : 'Esperando o dono da sala começar…';
+}
+
+function onRoomChange(room) {
+  if (!room || !room.meta) {
+    leaveRoom();
+    menuError('A sala foi fechada.');
+    return;
+  }
+  const previous = state.room;
+  state.room = room;
+  const meta = room.meta;
+  const me = room.players?.[net.myId()];
+
+  if (meta.state === 'lobby') {
+    showGameHud('menu');
+    showPanel('lobby');
+    renderLobby(room);
+  } else if (meta.state === 'match') {
+    if (meta.matchId !== state.matchId) {
+      // Partida nova (ou revanche)
+      state.matchId = meta.matchId;
+      state.eliminated = false;
+      state.score = 0; state.hits = 0; state.headshots = 0;
+      state.ammo = state.weapon.magazine;
+      updateAmmo();
+      state.seenEvents.clear();
+    }
+    showPanel(null);
+    hideMessage();
+    showGameHud('duel');
+    if (me && me.hp <= 0) state.eliminated = true;
+  } else if (meta.state === 'finished') {
+    if (previous?.meta?.state !== 'finished') showResult(room);
+  }
+  updateDuelHud();
+}
+
+function updateDuelHud() {
+  const room = state.room;
+  if (!room?.players) return;
+  const me = room.players[net.myId()];
+  const enemy = room.players[enemyId()];
+  const paint = (prefix, player) => {
+    const hp = player ? Math.max(0, player.hp ?? 1) : 0;
+    $(`${prefix}-name`).textContent = player ? player.name : 'Saiu da sala';
+    $(`${prefix}-score`).textContent = `${player?.score ?? 0} pts · ${Math.round(hp * 100)}%`;
+    const bar = $(`${prefix}-bar`);
+    bar.style.width = `${hp * 100}%`;
+    bar.style.background = hp > 0.5 ? 'var(--ok)' : hp > 0.25 ? 'var(--warn)' : 'var(--danger)';
+  };
+  paint('me', me);
+  paint('enemy', enemy);
+}
+
+function updateDuelClock() {
+  const meta = state.room?.meta;
+  if (!meta || meta.state !== 'match') return;
+  const now = net.serverNow();
+  if (now < meta.startAt) {
+    const left = Math.ceil((meta.startAt - now) / 1000);
+    bigText(`${left}<small>prepare-se!</small>`, 0);
+    $('timer').textContent = '3:00';
+    return;
+  }
+  if (!$('big-text').classList.contains('hidden') && $('big-text').textContent.includes('prepare-se')) {
+    bigText('VALENDO!', 700);
+  }
+  const left = Math.max(0, meta.endAt - now);
+  const min = Math.floor(left / 60000);
+  const sec = Math.floor((left % 60000) / 1000);
+  $('timer').textContent = `${min}:${String(sec).padStart(2, '0')}`;
+  // Acabou o tempo: o dono da sala decide quem ganhou (mais vida).
+  if (left === 0 && meta.host === net.myId() && !updateDuelClock.finishing) {
+    updateDuelClock.finishing = true;
+    const players = Object.values(state.room.players || {});
+    const life = (team) => players.filter((p) => p.team === team).reduce((sum, p) => sum + Math.max(0, p.hp ?? 0), 0);
+    const red = life('red'), blue = life('blue');
+    const winner = red === blue ? 'draw' : red > blue ? 'red' : 'blue';
+    net.finishMatch(state.roomCode, winner).finally(() => { updateDuelClock.finishing = false; });
+  }
+}
+
+async function onEvent(event) {
+  if (!event || event.matchId !== state.matchId) return;
+  const key = `${event.type}:${event.from || event.who}:${event.t}`;
+  if (state.seenEvents.has(key)) return;
+  state.seenEvents.add(key);
+  const me = net.myId();
+  const players = state.room?.players || {};
+
+  if (event.type === 'hit' && event.to === me && !state.eliminated) {
+    // Levei um tiro!
+    const hp = await net.applyDamage(state.roomCode, event.damage);
+    $('hit-flash').classList.add('show');
+    setTimeout(() => $('hit-flash').classList.remove('show'), 60);
+    navigator.vibrate?.(event.zone === 'head' ? [80, 40, 160] : 120);
+    sounds.hurt();
+    const shooter = players[event.from]?.name || 'Adversário';
+    if (hp <= 0) {
+      state.eliminated = true;
+      bigText(`ELIMINADO<small>${event.zone === 'head' ? 'tiro na cabeça' : 'por'} ${shooter}</small>`, 3000);
+      await net.announceElimination(state.roomCode, state.matchId, event.from);
+      // Se todo o meu time caiu, o outro time ganhou.
+      const myTeam = players[me]?.team;
+      const fresh = state.room?.players || {};
+      const teamAlive = Object.entries(fresh).some(([id, p]) => p.team === myTeam && id !== me && p.online !== false && (p.hp ?? 1) > 0);
+      if (!teamAlive) await net.finishMatch(state.roomCode, myTeam === 'red' ? 'blue' : 'red');
+    } else {
+      const where = { head: 'na cabeça', torso: 'no tórax', limb: 'no braço/perna' }[event.zone];
+      bigText(`<small>${shooter} te acertou ${where}</small>−${Math.round(event.damage * 100)}%`, 900);
+    }
+  } else if (event.type === 'eliminated' && event.by === me) {
+    await net.addScore(state.roomCode, 20);
+    sounds.headshot();
+    bigText(`ELIMINOU ${players[event.who]?.name || ''}!<small>+20 pontos</small>`, 2000);
+  }
+}
+
+function showResult(room) {
+  const meta = room.meta;
+  const players = room.players || {};
+  const myTeam = players[net.myId()]?.team;
+  const title = $('result-title');
+  title.className = '';
+  if (meta.winner === 'draw') {
+    title.textContent = 'EMPATE';
+  } else if (meta.winner === myTeam) {
+    title.textContent = 'VITÓRIA!';
+    title.classList.add('win');
+  } else {
+    title.textContent = 'DERROTA';
+    title.classList.add('lose');
+  }
+  const rows = Object.entries(players)
+    .sort((a, b) => (b[1].score || 0) - (a[1].score || 0))
+    .map(([id, p]) => `<tr class="${id === net.myId() ? 'me' : ''}"><td>${escapeHtml(p.name)}</td><td>${p.score || 0}</td><td>${p.hits || 0}</td><td>${p.headshots || 0}</td><td>${Math.round(Math.max(0, p.hp ?? 0) * 100)}%</td></tr>`)
+    .join('');
+  $('result-table').innerHTML = `<tr><th>Jogador</th><th>Pontos</th><th>Acertos</th><th>Cabeça</th><th>Vida</th></tr>${rows}`;
+  const isHost = meta.host === net.myId();
+  $('result-again').classList.toggle('hidden', !isHost);
+  $('result-wait').textContent = isHost ? '' : 'Esperando o dono da sala pedir revanche…';
+  $('big-text').classList.add('hidden');
+  showGameHud('menu');
+  showPanel('result');
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- Início ----------
 resizeCanvas();
 window.addEventListener('resize', resizeCanvas);
 bindControls();
 updateAmmo();
-$('start-button').addEventListener('click', start);
-requireAccess(() => $('start').classList.remove('hidden'));
+showGameHud('menu');
+$('player-name').value = localStorage.getItem('duelo-nome') || '';
+$('start-button').addEventListener('click', startPractice);
+$('create-room').addEventListener('click', () => enterRoom('create'));
+$('join-room').addEventListener('click', () => enterRoom('join'));
+$('lobby-leave').addEventListener('click', leaveRoom);
+$('result-leave').addEventListener('click', leaveRoom);
+$('lobby-start').addEventListener('click', () => net.startMatch(state.roomCode, state.room, MATCH_DURATION).catch(console.error));
+$('result-again').addEventListener('click', () => net.startMatch(state.roomCode, state.room, MATCH_DURATION).catch(console.error));
 $('message-button').addEventListener('click', () => {
-  if (state.detector) return location.reload();
-  hideMessage();
-  start();
+  if (state.engineReady) return location.reload();
+  if (state.mode === 'duel') { ensureEngine().then(() => showPanel('lobby'), (e) => showMessage(e.message, true)); return; }
+  startPractice();
 });
+// Quando a câmera fica pronta, atualiza a sala de espera.
+setInterval(() => { if (state.room?.meta?.state === 'lobby') renderLobby(state.room); }, 1000);
+requireAccess(() => showPanel('start'));

@@ -33,6 +33,23 @@
     <div id="stats">0 acertos · 0 na cabeça</div>
   </div>
 
+  <!-- Placar do duelo -->
+  <div id="hud-duel" class="hidden">
+    <div class="fighter me">
+      <div class="fighter-name" id="me-name">Você</div>
+      <div class="bar"><div id="me-bar"></div></div>
+      <div class="fighter-score" id="me-score">0 pts</div>
+    </div>
+    <div id="timer">3:00</div>
+    <div class="fighter enemy">
+      <div class="fighter-name" id="enemy-name">Adversário</div>
+      <div class="bar"><div id="enemy-bar"></div></div>
+      <div class="fighter-score" id="enemy-score">0 pts</div>
+    </div>
+  </div>
+  <div id="hit-flash"></div>
+  <div id="big-text" class="hidden"></div>
+
   <!-- Arma e botões -->
   <div id="hud-bottom" class="hidden">
     <button id="toggle-skeleton" class="small-button" aria-pressed="true">Mostrar corpo: sim</button>
@@ -67,16 +84,46 @@
     <p class="hint">Você só precisa digitar uma vez neste celular.</p>
   </section>
 
-  <!-- Tela inicial -->
+  <!-- Menu -->
   <section id="start" class="panel hidden">
     <h1>DUELO<br><span>DE LASER</span></h1>
-    <p class="subtitle">Etapa 1 · Treino de mira</p>
+    <label class="field">
+      <span>Seu nome</span>
+      <input id="player-name" type="text" maxlength="14" autocomplete="off" placeholder="Ex.: Thiago">
+    </label>
+    <div class="menu-buttons">
+      <button id="create-room" class="big-button">Criar sala</button>
+      <div class="join-row">
+        <input id="room-code" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CÓDIGO" aria-label="Código da sala">
+        <button id="join-room" class="big-button secondary">Entrar</button>
+      </div>
+      <button id="start-button" class="link-button">Treinar sozinho</button>
+    </div>
+    <p id="menu-error" class="hint error hidden"></p>
     <div class="warning">
       <strong>⚠️ Jogue em lugar seguro</strong>
       Em casa, no quintal ou num espaço fechado. <b>Nunca na rua</b>: tem carros, e quem passa pode se assustar.
     </div>
-    <button id="start-button" class="big-button">Começar</button>
-    <p class="hint">O celular vai pedir para usar a câmera. Toque em <b>Permitir</b>.</p>
+  </section>
+
+  <!-- Sala de espera -->
+  <section id="lobby" class="panel hidden">
+    <p class="subtitle">Código da sala</p>
+    <div id="lobby-code">----</div>
+    <p class="hint">O amigo abre o mesmo link, digita o nome, o código acima e toca em <b>Entrar</b>.</p>
+    <ul id="lobby-players"></ul>
+    <button id="lobby-start" class="big-button hidden">Começar duelo</button>
+    <p id="lobby-wait" class="hint"></p>
+    <button id="lobby-leave" class="link-button">Sair da sala</button>
+  </section>
+
+  <!-- Resultado -->
+  <section id="result" class="panel hidden">
+    <h1 id="result-title">VITÓRIA</h1>
+    <table id="result-table"></table>
+    <button id="result-again" class="big-button hidden">Revanche</button>
+    <p id="result-wait" class="hint"></p>
+    <button id="result-leave" class="link-button">Sair da sala</button>
   </section>
 
   <!-- Carregando / erros -->

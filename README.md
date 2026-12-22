@@ -18,7 +18,7 @@ no mesmo lugar. Abre por um link no navegador (iPhone e Android), sem instalar n
 
 ## Etapas
 - [x] Etapa 1: mira com detector de corpo e pistola Faísca (treino)
-- [ ] Etapa 2: duelo 1x1 com salas, barra de vida e pontos
+- [x] Etapa 2: duelo 1x1 com salas, barra de vida e pontos (falta ligar o Firebase)
 - [ ] Etapa 3: times 2x2 e 3x3, escaneamento da roupa e inocentes
 - [ ] Etapa 4: rounds, loja, créditos e as 5 armas
 - [ ] Etapa 5: acabamento (tela de armas configurável, vitória, sons, ícone, segurança)
